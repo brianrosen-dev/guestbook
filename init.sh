@@ -3,6 +3,8 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PULUMI_HOME_DIR="$ROOT_DIR/.local/pulumi"
+PULUMI_BACKEND_URL="file://$PULUMI_HOME_DIR"
 RUNTIME_DIR="$ROOT_DIR/.local/runtime"
 STACK_NAME="${PULUMI_STACK:-dev}"
 PULUMI_CONFIG_PASSPHRASE="${PULUMI_CONFIG_PASSPHRASE:-guestbook}"
@@ -14,6 +16,7 @@ GRAFANA_PID_FILE="$RUNTIME_DIR/grafana-port-forward.pid"
 export PULUMI_CONFIG_PASSPHRASE
 
 mkdir -p "$RUNTIME_DIR"
+mkdir -p "$PULUMI_HOME_DIR"
 
 require_command() {
     if ! command -v "$1" >/dev/null 2>&1; then
@@ -83,6 +86,8 @@ require_command kubectl
 require_command curl
 
 cd "$ROOT_DIR"
+
+pulumi login "$PULUMI_BACKEND_URL"
 
 if [ ! -d node_modules ]; then
     npm install

@@ -3,6 +3,8 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PULUMI_HOME_DIR="$ROOT_DIR/.local/pulumi"
+PULUMI_BACKEND_URL="file://$PULUMI_HOME_DIR"
 RUNTIME_DIR="$ROOT_DIR/.local/runtime"
 STACK_NAME="${PULUMI_STACK:-dev}"
 PULUMI_CONFIG_PASSPHRASE="${PULUMI_CONFIG_PASSPHRASE:-guestbook}"
@@ -40,6 +42,9 @@ require_command pulumi
 require_command kubectl
 
 cd "$ROOT_DIR"
+mkdir -p "$PULUMI_HOME_DIR"
+
+pulumi login "$PULUMI_BACKEND_URL"
 
 stop_forward "$FRONTEND_PID_FILE"
 stop_forward "$GRAFANA_PID_FILE"
