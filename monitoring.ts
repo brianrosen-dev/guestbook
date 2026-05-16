@@ -25,6 +25,7 @@ export function createMonitoringStack(args: MonitoringStackArgs): MonitoringStac
     const config = new pulumi.Config();
     const grafanaServiceType = config.get("grafanaServiceType") ?? "NodePort";
     const grafanaNodePort = config.getNumber("grafanaNodePort") ?? 32000;
+    const monitoringReleaseName = "kube-prometheus-stack";
 
     const monitoringNamespace = new k8s.core.v1.Namespace("monitoring", {
         metadata: {
@@ -42,6 +43,7 @@ export function createMonitoringStack(args: MonitoringStackArgs): MonitoringStac
         atomic: true,
         chart: "kube-prometheus-stack",
         cleanupOnFail: true,
+        name: monitoringReleaseName,
         namespace: monitoringNamespace.metadata.name,
         repositoryOpts: {
             repo: "https://prometheus-community.github.io/helm-charts",
@@ -93,6 +95,46 @@ export function createMonitoringStack(args: MonitoringStackArgs): MonitoringStac
             },
         },
     }, { dependsOn: [monitoringNamespace] });
+
+    new k8s.apiextensions.CustomResourcePatch("kube-prometheus-stack-coredns-cluster-label", {
+        apiVersion: "monitoring.coreos.com/v1",
+        kind: "ServiceMonitor",
+        metadata: {
+            name: `${monitoringReleaseName}-coredns`,
+            namespace: monitoringNamespace.metadata.name,
+            annotations: {
+                "pulumi.com/patchForce": "true",
+            },
+        },
+        spec: {
+            endpoints: [
+                {
+                    bearerTokenFile: "/var/run/secrets/kubernetes.io/serviceaccount/token",
+                    port: "http-metrics",
+                    relabelings: [
+                        {
+                            action: "replace",
+                            replacement: "local",
+                            targetLabel: "cluster",
+                        },
+                    ],
+                },
+            ],
+            jobLabel: "jobLabel",
+            namespaceSelector: {
+                matchNames: ["kube-system"],
+            },
+            selector: {
+                matchLabels: {
+                    app: `${monitoringReleaseName}-coredns`,
+                    release: monitoringReleaseName,
+                },
+            },
+        },
+    }, {
+        dependsOn: [monitoringChart],
+        retainOnDelete: true,
+    });
 
     const blackboxLabels = { app: "blackbox-exporter" };
     const blackboxConfig = new k8s.core.v1.ConfigMap("blackbox-exporter-config", {
@@ -170,12 +212,14 @@ export function createMonitoringStack(args: MonitoringStackArgs): MonitoringStac
     const redisLeaderExporter = createRedisExporter("redis-leader", {
         monitoringChart,
         monitoringNamespaceName: monitoringNamespace.metadata.name,
+        monitoringReleaseName,
         redisHost: pulumi.interpolate`redis://${args.redisLeaderServiceName}.default.svc.cluster.local:${args.redisServicePort}`,
     });
 
     const redisReplicaExporter = createRedisExporter("redis-replica", {
         monitoringChart,
         monitoringNamespaceName: monitoringNamespace.metadata.name,
+        monitoringReleaseName,
         redisHost: pulumi.interpolate`redis://${args.redisReplicaServiceName}.default.svc.cluster.local:${args.redisServicePort}`,
     });
 
@@ -187,6 +231,9 @@ export function createMonitoringStack(args: MonitoringStackArgs): MonitoringStac
         metadata: {
             namespace: monitoringNamespace.metadata.name,
             name: "frontend-probe",
+            labels: {
+                release: monitoringReleaseName,
+            },
         },
         spec: {
             namespaceSelector: {
@@ -234,6 +281,7 @@ export function createMonitoringStack(args: MonitoringStackArgs): MonitoringStac
 interface RedisExporterArgs {
     monitoringChart: pulumi.Resource;
     monitoringNamespaceName: pulumi.Input<string>;
+    monitoringReleaseName: string;
     redisHost: pulumi.Input<string>;
 }
 
@@ -291,6 +339,9 @@ function createRedisExporter(name: string, args: RedisExporterArgs): k8s.core.v1
         metadata: {
             namespace: args.monitoringNamespaceName,
             name: `${name}-exporter`,
+            labels: {
+                release: args.monitoringReleaseName,
+            },
         },
         spec: {
             namespaceSelector: {
@@ -659,7 +710,7 @@ function createGuestbookDashboard(): string {
                 },
                 targets: [
                     {
-                        expr: "rate(redis_commands_processed_total[5m])",
+                        expr: "irate(redis_commands_processed_total[1m])",
                         legendFormat: "{{instance}}",
                         refId: "A",
                     },
