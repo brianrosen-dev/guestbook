@@ -1,0 +1,14 @@
+name: guestbook
+runtime: nodejs
+description: Kubernetes Guestbook with Prometheus and Grafana monitoring
+template:
+  config:
+    isMinikube:
+      description: Whether you are deploying to minikube
+      default: false
+    grafanaServiceType:
+      description: Service type to use for Grafana
+      default: NodePort
+    grafanaNodePort:
+      description: NodePort to use for Grafana when grafanaServiceType is NodePort
+      default: 32000

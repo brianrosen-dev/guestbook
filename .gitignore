@@ -1,0 +1,4 @@
+.local/
+.pulumi/
+bin/
+node_modules/
