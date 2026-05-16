@@ -38,12 +38,15 @@ export function createMonitoringStack(args: MonitoringStackArgs): MonitoringStac
         special: false,
     });
 
-    const monitoringChart = new k8s.helm.v4.Chart("kube-prometheus-stack", {
+    const monitoringChart = new k8s.helm.v3.Release("kube-prometheus-stack", {
+        atomic: true,
         chart: "kube-prometheus-stack",
+        cleanupOnFail: true,
         namespace: monitoringNamespace.metadata.name,
         repositoryOpts: {
             repo: "https://prometheus-community.github.io/helm-charts",
         },
+        skipAwait: false,
         version: "84.5.0",
         values: {
             alertmanager: {
@@ -55,6 +58,15 @@ export function createMonitoringStack(args: MonitoringStackArgs): MonitoringStac
                 fullnameOverride: "grafana",
                 persistence: {
                     enabled: false,
+                },
+                sidecar: {
+                    dashboards: {
+                        enabled: true,
+                        folder: "/var/lib/grafana/dashboards/guestbook",
+                        label: "grafana_dashboard",
+                        labelValue: "1",
+                        searchNamespace: "ALL",
+                    },
                 },
                 service: {
                     nodePort: grafanaServiceType === "NodePort" ? grafanaNodePort : undefined,
@@ -197,6 +209,19 @@ export function createMonitoringStack(args: MonitoringStackArgs): MonitoringStac
         },
     }, { dependsOn: [blackboxService, monitoringChart] });
 
+    const guestbookDashboard = new k8s.core.v1.ConfigMap("guestbook-dashboard", {
+        metadata: {
+            namespace: monitoringNamespace.metadata.name,
+            name: "guestbook-dashboard",
+            labels: {
+                grafana_dashboard: "1",
+            },
+        },
+        data: {
+            "guestbook-overview.json": createGuestbookDashboard(),
+        },
+    }, { dependsOn: [monitoringChart] });
+
     const grafanaUrl = pulumi.output("http://localhost:3000");
 
     return {
@@ -284,4 +309,382 @@ function createRedisExporter(name: string, args: RedisExporterArgs): k8s.core.v1
     }, { dependsOn: [service, args.monitoringChart] });
 
     return service;
+}
+
+function createGuestbookDashboard(): string {
+    const dashboard = {
+        annotations: {
+            list: [
+                {
+                    builtIn: 1,
+                    datasource: {
+                        type: "grafana",
+                        uid: "-- Grafana --",
+                    },
+                    enable: true,
+                    hide: true,
+                    iconColor: "rgba(0, 211, 255, 1)",
+                    name: "Annotations & Alerts",
+                    type: "dashboard",
+                },
+            ],
+        },
+        editable: true,
+        graphTooltip: 0,
+        panels: [
+            {
+                datasource: {
+                    type: "prometheus",
+                    uid: "prometheus",
+                },
+                fieldConfig: {
+                    defaults: {
+                        color: {
+                            mode: "palette-classic",
+                        },
+                        custom: {
+                            axisBorderShow: false,
+                            drawStyle: "line",
+                            fillOpacity: 10,
+                            lineInterpolation: "linear",
+                            lineWidth: 2,
+                            pointSize: 4,
+                            showPoints: "never",
+                        },
+                        max: 1,
+                        min: 0,
+                        unit: "short",
+                    },
+                    overrides: [],
+                },
+                gridPos: { h: 8, w: 12, x: 0, y: 0 },
+                id: 1,
+                options: {
+                    legend: {
+                        displayMode: "list",
+                        placement: "bottom",
+                        showLegend: true,
+                    },
+                    tooltip: {
+                        mode: "single",
+                        sort: "none",
+                    },
+                },
+                targets: [
+                    {
+                        expr: "probe_success{namespace=\"monitoring\"}",
+                        legendFormat: "{{instance}}",
+                        refId: "A",
+                    },
+                ],
+                title: "Frontend Probe Success",
+                type: "timeseries",
+            },
+            {
+                datasource: {
+                    type: "prometheus",
+                    uid: "prometheus",
+                },
+                fieldConfig: {
+                    defaults: {
+                        color: {
+                            mode: "palette-classic",
+                        },
+                        custom: {
+                            axisBorderShow: false,
+                            drawStyle: "line",
+                            fillOpacity: 10,
+                            lineInterpolation: "linear",
+                            lineWidth: 2,
+                            pointSize: 4,
+                            showPoints: "never",
+                        },
+                        min: 0,
+                        unit: "s",
+                    },
+                    overrides: [],
+                },
+                gridPos: { h: 8, w: 12, x: 12, y: 0 },
+                id: 2,
+                options: {
+                    legend: {
+                        displayMode: "list",
+                        placement: "bottom",
+                        showLegend: true,
+                    },
+                    tooltip: {
+                        mode: "single",
+                        sort: "none",
+                    },
+                },
+                targets: [
+                    {
+                        expr: "probe_duration_seconds{namespace=\"monitoring\"}",
+                        legendFormat: "{{instance}}",
+                        refId: "A",
+                    },
+                ],
+                title: "Frontend Probe Latency",
+                type: "timeseries",
+            },
+            {
+                datasource: {
+                    type: "prometheus",
+                    uid: "prometheus",
+                },
+                fieldConfig: {
+                    defaults: {
+                        color: {
+                            mode: "palette-classic",
+                        },
+                        custom: {
+                            axisBorderShow: false,
+                            drawStyle: "line",
+                            fillOpacity: 10,
+                            lineInterpolation: "linear",
+                            lineWidth: 2,
+                            pointSize: 4,
+                            showPoints: "never",
+                        },
+                        min: 0,
+                        unit: "cores",
+                    },
+                    overrides: [],
+                },
+                gridPos: { h: 8, w: 12, x: 0, y: 8 },
+                id: 3,
+                options: {
+                    legend: {
+                        displayMode: "list",
+                        placement: "bottom",
+                        showLegend: true,
+                    },
+                    tooltip: {
+                        mode: "single",
+                        sort: "none",
+                    },
+                },
+                targets: [
+                    {
+                        expr: "sum by (pod) (rate(container_cpu_usage_seconds_total{namespace=\"default\", pod=~\"frontend-.*\", container=\"frontend\"}[5m]))",
+                        legendFormat: "{{pod}}",
+                        refId: "A",
+                    },
+                ],
+                title: "Frontend Pod CPU Usage",
+                type: "timeseries",
+            },
+            {
+                datasource: {
+                    type: "prometheus",
+                    uid: "prometheus",
+                },
+                fieldConfig: {
+                    defaults: {
+                        color: {
+                            mode: "palette-classic",
+                        },
+                        custom: {
+                            axisBorderShow: false,
+                            drawStyle: "line",
+                            fillOpacity: 10,
+                            lineInterpolation: "linear",
+                            lineWidth: 2,
+                            pointSize: 4,
+                            showPoints: "never",
+                        },
+                        min: 0,
+                        unit: "bytes",
+                    },
+                    overrides: [],
+                },
+                gridPos: { h: 8, w: 12, x: 12, y: 8 },
+                id: 4,
+                options: {
+                    legend: {
+                        displayMode: "list",
+                        placement: "bottom",
+                        showLegend: true,
+                    },
+                    tooltip: {
+                        mode: "single",
+                        sort: "none",
+                    },
+                },
+                targets: [
+                    {
+                        expr: "sum by (pod) (container_memory_working_set_bytes{namespace=\"default\", pod=~\"frontend-.*\", container=\"frontend\"})",
+                        legendFormat: "{{pod}}",
+                        refId: "A",
+                    },
+                ],
+                title: "Frontend Pod Memory Usage",
+                type: "timeseries",
+            },
+            {
+                datasource: {
+                    type: "prometheus",
+                    uid: "prometheus",
+                },
+                fieldConfig: {
+                    defaults: {
+                        color: {
+                            mode: "thresholds",
+                        },
+                        mappings: [],
+                        max: 1,
+                        min: 0,
+                        thresholds: {
+                            mode: "absolute",
+                            steps: [
+                                {
+                                    color: "red",
+                                    value: null,
+                                },
+                                {
+                                    color: "green",
+                                    value: 1,
+                                },
+                            ],
+                        },
+                    },
+                    overrides: [],
+                },
+                gridPos: { h: 8, w: 12, x: 0, y: 16 },
+                id: 5,
+                options: {
+                    colorMode: "value",
+                    graphMode: "none",
+                    justifyMode: "auto",
+                    reduceOptions: {
+                        calcs: ["lastNotNull"],
+                        fields: "",
+                        values: false,
+                    },
+                    showPercentChange: false,
+                    textMode: "auto",
+                },
+                targets: [
+                    {
+                        expr: "min(redis_up)",
+                        refId: "A",
+                    },
+                ],
+                title: "Redis Up",
+                type: "stat",
+            },
+            {
+                datasource: {
+                    type: "prometheus",
+                    uid: "prometheus",
+                },
+                fieldConfig: {
+                    defaults: {
+                        color: {
+                            mode: "palette-classic",
+                        },
+                        custom: {
+                            axisBorderShow: false,
+                            drawStyle: "line",
+                            fillOpacity: 10,
+                            lineInterpolation: "linear",
+                            lineWidth: 2,
+                            pointSize: 4,
+                            showPoints: "never",
+                        },
+                        min: 0,
+                        unit: "bytes",
+                    },
+                    overrides: [],
+                },
+                gridPos: { h: 8, w: 6, x: 12, y: 16 },
+                id: 6,
+                options: {
+                    legend: {
+                        displayMode: "list",
+                        placement: "bottom",
+                        showLegend: true,
+                    },
+                    tooltip: {
+                        mode: "single",
+                        sort: "none",
+                    },
+                },
+                targets: [
+                    {
+                        expr: "redis_memory_used_bytes",
+                        legendFormat: "{{instance}}",
+                        refId: "A",
+                    },
+                ],
+                title: "Redis Memory Used",
+                type: "timeseries",
+            },
+            {
+                datasource: {
+                    type: "prometheus",
+                    uid: "prometheus",
+                },
+                fieldConfig: {
+                    defaults: {
+                        color: {
+                            mode: "palette-classic",
+                        },
+                        custom: {
+                            axisBorderShow: false,
+                            drawStyle: "line",
+                            fillOpacity: 10,
+                            lineInterpolation: "linear",
+                            lineWidth: 2,
+                            pointSize: 4,
+                            showPoints: "never",
+                        },
+                        min: 0,
+                        unit: "ops",
+                    },
+                    overrides: [],
+                },
+                gridPos: { h: 8, w: 6, x: 18, y: 16 },
+                id: 7,
+                options: {
+                    legend: {
+                        displayMode: "list",
+                        placement: "bottom",
+                        showLegend: true,
+                    },
+                    tooltip: {
+                        mode: "single",
+                        sort: "none",
+                    },
+                },
+                targets: [
+                    {
+                        expr: "rate(redis_commands_processed_total[5m])",
+                        legendFormat: "{{instance}}",
+                        refId: "A",
+                    },
+                ],
+                title: "Redis Command Throughput",
+                type: "timeseries",
+            },
+        ],
+        refresh: "30s",
+        schemaVersion: 39,
+        style: "dark",
+        tags: ["guestbook", "monitoring"],
+        templating: {
+            list: [],
+        },
+        time: {
+            from: "now-30m",
+            to: "now",
+        },
+        timepicker: {},
+        timezone: "",
+        title: "Guestbook Overview",
+        uid: "guestbook-overview",
+        version: 1,
+    };
+
+    return JSON.stringify(dashboard, null, 2);
 }

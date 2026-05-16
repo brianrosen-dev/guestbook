@@ -1,6 +1,7 @@
 # Kubernetes Guestbook with Monitoring
 
 This project extends the Pulumi Kubernetes Guestbook example with Prometheus and Grafana monitoring for local Kubernetes execution.
+It also provisions a basic Grafana dashboard for the Guestbook application metrics.
 
 This repository was developed and validated against Docker Desktop with Kubernetes enabled on macOS and Windows.
 The helper scripts use a repo-local Pulumi backend under `.local/pulumi`, so this workflow does not require a `PULUMI_ACCESS_TOKEN`.
@@ -14,92 +15,49 @@ The helper scripts use a repo-local Pulumi backend under `.local/pulumi`, so thi
 - `curl` when using the shell scripts on macOS or Linux
 - PowerShell when using the PowerShell scripts on Windows
 
-## Project Layout
-
-- `index.ts` defines the Guestbook application resources
-- `monitoring.ts` defines the monitoring stack, exporters, probes, and related outputs
-- `init.sh` deploys the stack and starts the local port forwards for Guestbook and Grafana on macOS or Linux
-- `destroy.sh` tears down the stack and cleans up local runtime files on macOS or Linux
-- `init.ps1` deploys the stack and starts the local port forwards for Guestbook and Grafana on Windows
-- `destroy.ps1` tears down the stack and cleans up local runtime files on Windows
-
 ## Configuration
-
-The project uses the following Pulumi configuration values:
 
 - `isMinikube`
 - `grafanaServiceType`
 - `grafanaNodePort`
 
-For Docker Desktop, the intended defaults are:
+Docker Desktop defaults:
 
 - `isMinikube=false`
 - `grafanaServiceType=NodePort`
 - `grafanaNodePort=32000`
 
-## Start Locally
+## Deploy
 
-Use the helper script that matches your OS:
+For the supported local workflow, run the helper script for your OS and keep it running while you use the forwarded URLs:
 
 - macOS or Linux: `./init.sh`
 - Windows PowerShell: `.\init.ps1`
 
-```text
-macOS/Linux   ./init.sh
-Windows       .\init.ps1
-```
+This deploys the stack, waits for the workloads to become ready, and starts port forwards for:
 
-The helper script runs `pulumi up`, waits for the deployments to become ready, then starts these port forwards:
+- Guestbook at `http://localhost:8080`
+- Grafana at `http://localhost:3000`
 
-- Guestbook on `http://localhost:8080`
-- Grafana on `http://localhost:3000`
+The helper scripts default `PULUMI_CONFIG_PASSPHRASE` to `guestbook` if it is not already set.
 
-For this demo workflow, both `init.sh` and `init.ps1` use a default Pulumi config passphrase of `guestbook` unless `PULUMI_CONFIG_PASSPHRASE` is already set in the environment.
+To remove the stack and stop the port forwards:
 
-Keep the script running while you use those URLs.
+- macOS or Linux: `./destroy.sh`
+- Windows PowerShell: `.\destroy.ps1`
 
-## Stop Locally
-
-Use the companion cleanup script that matches your OS to destroy the stack and stop the local port forwards:
-
-```text
-macOS/Linux   ./destroy.sh
-Windows       .\destroy.ps1
-```
-
-For this demo workflow, both `destroy.sh` and `destroy.ps1` use the same default Pulumi config passphrase of `guestbook` unless `PULUMI_CONFIG_PASSPHRASE` is already set in the environment.
-
-## Deploy Manually
-
-Install dependencies:
+If you prefer to deploy manually:
 
 ```sh
 npm install
-```
-
-Initialize a stack if you do not already have one:
-
-```sh
 pulumi stack init dev
-```
-
-Apply the default local configuration if needed:
-
-```sh
 pulumi config set isMinikube false
 pulumi config set grafanaServiceType NodePort
 pulumi config set grafanaNodePort 32000
-```
-
-Run the deployment:
-
-```sh
 pulumi up
 ```
 
 ## Outputs
-
-After deployment, Pulumi will output:
 
 - `frontendIp`
 - `frontendUrl`
@@ -107,26 +65,21 @@ After deployment, Pulumi will output:
 - `grafanaAdminUser`
 - `grafanaAdminPassword`
 
-For the supported local workflow driven by `init.sh` on macOS/Linux or `init.ps1` on Windows, the local URLs are:
-
-```sh
-Guestbook: http://localhost:8080
-Grafana: http://localhost:3000
-```
-
-## Grafana Access
-
-Read the Grafana access values from stack output:
-
 ```sh
 pulumi stack output grafanaUrl
 pulumi stack output grafanaAdminUser
 pulumi stack output --show-secrets grafanaAdminPassword
 ```
 
+After logging in to Grafana, open the `Guestbook Overview` dashboard from the dashboard list.
+It includes frontend probe success and latency, frontend pod CPU and memory usage, Redis availability, Redis memory usage, and Redis command throughput.
+
 ## Validation
 
-The scripted local workflow in this repository was validated against Docker Desktop with Kubernetes enabled on:
+Verify the monitoring setup after deployment:
 
-- macOS using `init.sh` and `destroy.sh`
-- Windows using `init.ps1` and `destroy.ps1`
+- Open Grafana at the exported `grafanaUrl`
+- Sign in with the exported admin credentials
+- Confirm the `Guestbook Overview` dashboard is present
+- Confirm the frontend probe panels show data for the `frontend` service
+- Confirm the Redis panels show data from both Redis exporter targets
